@@ -1,0 +1,84 @@
+[
+  {
+    "question": "虚拟内存是什么原理？",
+    "expected_source":"操作系统笔记.md"
+  },
+  {
+    "question": "硬链接和软链接有什么区别？",
+    "expected_source":"操作系统笔记.md"
+  },
+  {
+    "question": "我想破坏那个死锁，我要怎么做？",
+    "expected_source":"操作系统笔记.md"
+  },
+  {
+    "question": "什么是五模态，比三模态多了什么？",
+    "expected_source": "操作系统笔记.md"
+  },
+   {
+    "question": "为什么网页要用TCP协议",
+    "expected_source": "计算机网络笔记.md"
+  },
+  {
+    "question": "状态码报400是什么意思?",
+    "expected_source": "计算机网络笔记.md"
+  } ,
+  {
+    "question": "为什么 TCP 要三次握手而不是两次？",
+    "expected_source": "计算机网络笔记.md"
+  },
+  {
+    "question": "TCP和UDP他们都有什么区别?",
+    "expected_source": "计算机网络笔记.md"
+  },
+
+  {
+    "question": "为什么动态集合下要用list不用tuple",
+    "expected_source": "面试高频八股.md"
+  },
+  {
+    "question": "GIL存在之后多线程还有用吗?",
+    "expected_source": "面试高频八股.md"
+  },
+  {
+    "question": "进程和线程的区别，对 Python 的 GIL 有什么影响？",
+    "expected_source": "面试高频八股.md"
+  },
+    {
+    "question": "深拷贝和浅拷贝的区别？",
+    "expected_source": "面试高频八股.md"
+  },
+   {
+    "question": "什么是主键？",
+    "expected_source": "数据库笔记.md"
+  },
+  {
+    "question": "为什么索引用B+树不用B树?",
+    "expected_source": "数据库笔记.md"
+  } ,
+  {
+    "question": "事务的隔离级别和锁有什么关系？",
+    "expected_source": "数据库笔记.md"
+  } ,
+   {
+    "question": "聚簇索引和非聚簇索引的区别？",
+    "expected_source": "数据库笔记.md"
+  } ,
+
+  {
+    "question": "怎么在列表后面添加新元素？",
+    "expected_source": "Python基础.md"
+  },
+  {
+    "question": "要怎么调用了一个类里面的方法？",
+    "expected_source": "Python基础.md"
+  },
+  {
+    "question": "怎么把JSON 字符串转成 Python 字典",
+    "expected_source": "Python基础.md"
+  },
+  {
+    "question": "异常处理的时候怎么检测所有异常",
+    "expected_source": "Python基础.md"
+  }
+]

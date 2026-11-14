@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 密钥
+.env
+.env.*
+
+# 虚拟环境
+venv/
+.venv/
+
+# 向量库与模型（体积大，按 README 重建）
+data/index/
+models2/
+*.sqlite3
+*.sqlite3-*
+
+# 运行时产物
+checkpoints.db
+*.log
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

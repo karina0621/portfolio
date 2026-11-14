@@ -1,0 +1,10 @@
+# 密钥绝不进镜像
+.env
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 编辑器
+.vscode/
+.idea/

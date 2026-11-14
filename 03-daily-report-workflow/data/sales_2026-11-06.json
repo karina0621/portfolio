@@ -1,0 +1,11 @@
+{
+  "date": "2026-11-06",
+  "total_orders": 128,
+  "total_revenue": 45230.5,
+  "top_products": [
+    {"name": "机械键盘", "qty": 32, "revenue": 12768},
+    {"name": "显示器", "qty": 15, "revenue": 19485},
+    {"name": "鼠标", "qty": 51, "revenue": 6579}
+  ],
+  "channels": {"公众号": 45, "小程序": 60, "线下": 23}
+}

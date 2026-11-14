@@ -1,0 +1,23 @@
+[
+  {
+    "order_id": "A123",
+    "user": "张三",
+    "product": "机械键盘",
+    "status": "已发货",
+    "amount": 399
+  },
+  {
+    "order_id": "B456",
+    "user": "李四",
+    "product": "显示器",
+    "status": "待发货",
+    "amount": 1299
+  },
+  {
+    "order_id": "C789",
+    "user": "王五",
+    "product": "鼠标",
+    "status": "已签收",
+    "amount": 129
+  }
+]

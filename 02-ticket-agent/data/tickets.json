@@ -1,0 +1,14 @@
+[
+  {
+    "ticket_id": "T001",
+    "order_id": "A123",
+    "issue": "没收到货",
+    "status": "待处理"
+  },
+  {
+    "ticket_id": "T002",
+    "order_id": "B456",
+    "issue": "发货太慢，订单状态为待发货，希望催促加急处理",
+    "status": "待处理"
+  }
+]
