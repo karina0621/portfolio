@@ -1,9 +1,14 @@
 import json
 import os
+from uuid import uuid4
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 TICKET_FILE = os.path.join(DATA_DIR, "tickets.json")
+
+# 服务端待确认状态：pending_id -> {"payload": {...}, "status": "WAIT_CONFIRM" / "CONFIRMED"}
+# 关键：status 只能由代码（mark_confirmed，用户确认动作触发）修改，模型改不了
+PENDING = {}
 
 
 def _load_json(path):
@@ -40,13 +45,32 @@ def search_faq(keyword):
     return "知识库里没有找到相关说明。"
 
 
-def create_ticket(order_id, issue, confirmed=False):
-    """危险操作：必须 confirmed=True 才真正写入"""
-    if not confirmed:
+def create_ticket(order_id, issue, pending_id=None):
+    """写操作：两段式（服务端 pending 状态机）。
+
+    第一次调用（不传 pending_id）：只登记待确认内容，返回 pending_id，不落库。
+    用户确认后，由代码层 mark_confirmed() 把状态置为 CONFIRMED（模型不能改状态）。
+    第二次调用（传 pending_id）：校验 pending_id + 状态 + 参数快照一致 → 才真正写入。
+    """
+    if pending_id is None:
+        pid = uuid4().hex[:8]
+        PENDING[pid] = {
+            "payload": {"order_id": order_id, "issue": issue},
+            "status": "WAIT_CONFIRM",
+        }
         return (
             f"NEED_CONFIRM: 即将为订单 {order_id} 创建工单，问题描述：{issue}。"
-            "请先向用户确认，用户同意后再调用 create_ticket(confirmed=True)。"
+            f"pending_id={pid}。请向用户确认。"
         )
+
+    p = PENDING.get(pending_id)
+    if not p:
+        return "ERROR: pending_id 不存在或已失效，请重新发起创建工单。"
+    if p["status"] != "CONFIRMED":
+        return "ERROR: 尚未确认，不能写入。请先让用户明确确认。"
+    # 防"确认 A 单、写入 B 单"：参数必须与确认时的快照一致
+    if p["payload"] != {"order_id": order_id, "issue": issue}:
+        return "ERROR: 参数与确认内容不一致，请重新确认。"
 
     tickets = _load_json(TICKET_FILE)
     ticket = {
@@ -59,7 +83,27 @@ def create_ticket(order_id, issue, confirmed=False):
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(TICKET_FILE, "w", encoding="utf-8") as f:
         json.dump(tickets, f, ensure_ascii=False, indent=2)
+    PENDING.pop(pending_id, None)   # 执行后删除 → 同一个 pending_id 不能执行第二次
     return f"工单已创建：{ticket['ticket_id']}（订单 {order_id}，状态：待处理）"
+
+
+def mark_confirmed(pending_id=None):
+    """用户确认动作 → 由代码把 pending 状态置为 CONFIRMED（模型无法调用这个函数）。
+
+    返回 True 表示确实标记了；False 表示没有待确认的。
+    """
+    if pending_id:
+        p = PENDING.get(pending_id)
+        if p and p["status"] == "WAIT_CONFIRM":
+            p["status"] = "CONFIRMED"
+            return True
+        return False
+    ok = False
+    for p in PENDING.values():
+        if p["status"] == "WAIT_CONFIRM":
+            p["status"] = "CONFIRMED"
+            ok = True
+    return ok
 
 
 def transfer_to_human(reason):

@@ -46,24 +46,43 @@
 
 ## 安全设计（本项目重点）
 
-**1. 护栏放在工具层，不依赖 Prompt**
+**1. 写操作：服务端 pending 状态机（确认权在代码手里）**
 
 ```python
-def create_ticket(order_id, issue, confirmed=False):
-    if not confirmed:
-        return "NEED_CONFIRM: 即将创建工单... 请先向用户确认..."
-    # 真正写入
+PENDING = {}   # 服务端状态：pending_id -> {payload, status: WAIT_CONFIRM / CONFIRMED}
+
+def create_ticket(order_id, issue, pending_id=None):
+    if pending_id is None:                  # 第一次：只登记，不落库
+        pid = uuid4().hex[:8]
+        PENDING[pid] = {"payload": {"order_id": order_id, "issue": issue},
+                        "status": "WAIT_CONFIRM"}
+        return f"NEED_CONFIRM: ... pending_id={pid}"
+    p = PENDING.get(pending_id)
+    if not p or p["status"] != "CONFIRMED":  # 状态只能由代码置 CONFIRMED
+        return "ERROR: 尚未确认，不能写入。"
+    if p["payload"] != {"order_id": order_id, "issue": issue}:   # 防"确认 A 写 B"
+        return "ERROR: 参数与确认内容不一致，请重新确认。"
+    ...真正写入...
+    PENDING.pop(pending_id)                  # 执行后删除 → 幂等
 ```
 
-模型第一次调用**必然**拿到 `NEED_CONFIRM`，无法直接落库。Prompt 只是"建议"，代码才是"法律"。
+**关键点**：`status` 从 `WAIT_CONFIRM` 改成 `CONFIRMED`，是 `run_agent` 检测到用户说"确认"时**代码**调 `mark_confirmed()` 改的——**模型无法调用这个函数**。
 
-**2. 确定性规则放代码层**
+> 早期版本用的是工具参数 `confirmed=True`，但那个参数是模型自己传的——模型第一次就能传 `true`，等于钥匙交给被锁的人。所以改成了服务端 pending 状态。
 
-用户说"我要人工"，关键词检测直接转人工，不交给模型判断——**不等它查完订单再说"好的"**。
+**2. 工具参数与异常兜底**
 
-**3. 工单可追溯**
+`agent.py` 里 `json.loads(call.function.arguments)` 和 `func(**args)` 都包了 try/except：模型输出非法 JSON 或多余参数时返回 `ERROR: ...` 给模型，**不中断会话**。
+
+**3. 确定性规则放代码层**
+
+用户说"我要人工"，关键词检测直接转人工，不交给模型判断。
+
+**4. 工单可追溯**
 
 所有工单写入 `data/tickets.json`，可查询、可过滤。
+
+**已知局限**（诚实说明）：无用户身份（`user` 字段未校验）、JSON 无并发锁、`ticket_id` 用 `len+1`；待确认状态存内存，重启丢失。生产需改为 DB + 服务端授权 + 会话 user_id。
 
 ---
 
@@ -128,11 +147,15 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day27工单Agent
 |---|---|
 | 工具数 | **6 个**（查订单/查物流/查 FAQ/建工单/查工单列表/转人工） |
 | 数据规模 | 订单 3 条、FAQ 5 条 |
-| 二次确认 | 不传 `confirmed` 时**必返回 NEED_CONFIRM**，无法绕过 |
-| 拒绝后写入 | **零**（实测 `tickets.json` 仅含已确认的记录） |
+| 二次确认 | 第一次调用只登记（NEED_CONFIRM + pending_id），**不落库** |
+| 用户确认 | 由代码 `mark_confirmed()` 把状态置 CONFIRMED，**模型无法调用** |
+| 参数不一致 | 返回 ERROR（防"确认 A 单、写入 B 单"） |
+| 幂等 | 同一个 pending_id 只能执行一次，执行后删除 |
 | 多轮记忆 | 第二句"那物流呢"能正确指代第一句的订单号 |
 | 转人工触发 | 关键词命中即转，**不经过模型判断** |
 | 并行工具 | 支持单轮调用多个工具 |
+
+**已验证的状态机用例**（5 条）：第一次只登记不落库 → 未确认第二次调用报错 → 确认后参数不一致报错 → 确认后参数一致成功 → 同一 pending_id 重放报错。
 
 ---
 
@@ -151,8 +174,8 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day27工单Agent
 | 面试问题 | 这个项目的答案 |
 |---|---|
 | Agent 和 RAG 的区别？ | RAG 查资料（只读），Agent 办事（有副作用） |
-| 怎么防止 AI 误操作？ | 护栏放工具层：`create_ticket` 不传 `confirmed` 必返回 NEED_CONFIRM |
-| 为什么不用 Prompt 拦？ | Prompt 是建议，模型可能跳过；代码是硬拦截 |
+| 怎么防止 AI 误操作？ | 写操作走**服务端 pending 状态机**：第一次只登记不落库；用户确认由代码置状态；第二次校验 pending_id + 参数快照一致才写入 |
+| 为什么不用 Prompt 拦？ | Prompt 是建议，模型可能跳过；**确认权只能由代码持有**（早期用 `confirmed` 参数，但那是模型填的，已改掉） |
 | 工具怎么定义才准？ | `description` 写清"做什么/输入/输出"，写操作还要写"怎么调用" |
 | 模型反复调同一个工具怎么办？ | 错误信息写成指令（"请不要再调用，直接说明"），实测重试 4 次降到 1 次 |
 | 什么时候转人工？ | 确定性规则放代码层（关键词），模糊判断给模型 |
@@ -163,7 +186,7 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day27工单Agent
 ## 当前进度
 
 - [x] 六工具（查订单/物流/FAQ/建工单/列表/转人工）
-- [x] 二次确认护栏（已验证"拒绝后零写入"）
+- [x] 二次确认（服务端 pending 状态机，5 个状态机用例验证通过）
 - [x] 多轮记忆
 - [x] 关键词触发转人工
 - [x] Streamlit 页面
