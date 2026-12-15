@@ -9,12 +9,14 @@ client = OpenAI(api_key=os.getenv("DEEPSEEK_API_KEY"), base_url="https://api.dee
 
 
 # ============ 模拟搜索（真实项目换成真接口）============
+# 注意：以下是**模拟数据**，不是真实检索结果，也**不是真实机构引用**。
+# 报告产物里会标注"事实来源：模拟数据集"。
 FAKE_SOURCES = {
     "agent": [
-        "2026 年企业级 AI 应用中，Agent 类产品占比达到 34%，较去年翻倍。",
-        "Gartner 预测：到 2028 年，33% 的企业软件将包含 Agent 能力。",
-        "当前 Agent 落地最大的障碍是可靠性，其次是成本。",
-        "多 Agent 协作在生产环境中仍是少数，主要用于研究型任务。",
+        "[模拟数据] 2026 年企业级 AI 应用中，Agent 类产品占比达到 34%，较去年翻倍。",
+        "[模拟数据] 行业预测：到 2028 年，33% 的企业软件将包含 Agent 能力。",
+        "[模拟数据] 当前 Agent 落地最大的障碍是可靠性，其次是成本。",
+        "[模拟数据] 多 Agent 协作在生产环境中仍是少数，主要用于研究型任务。",
     ],
 }
 
@@ -71,8 +73,13 @@ def writer(state):
 
     if comment:
         prompt += f"""
+【上一版报告】
+{state.get('draft', '')}
+
 【上轮审稿意见（必须改进）】
 {comment}
+
+请在上一版基础上逐条修改，未涉及的部分原样保留；输出完整新版。
 """
 
     resp = client.chat.completions.create(
@@ -81,6 +88,20 @@ def writer(state):
         temperature=0.3,
     )
     draft = resp.choices[0].message.content
+
+    # 字数约束：超 300 字 → 重试一次压到 300 内；仍超则截断并标记
+    if len(draft) > 300:
+        print(f"  [writer] 超 300 字（{len(draft)}），重试压一次")
+        retry_prompt = prompt + f"\n注意：上一版 {len(draft)} 字，超过 300，必须压到 300 字以内。"
+        resp = client.chat.completions.create(
+            model="deepseek-chat",
+            messages=[{"role": "user", "content": retry_prompt}],
+            temperature=0.3,
+        )
+        draft = resp.choices[0].message.content
+        if len(draft) > 300:
+            draft = draft[:300] + "…（已截断）"
+
     new_round = state.get("round", 0) + 1
     print(f"  [writer] 第 {new_round} 版，{len(draft)} 字")
     return {"draft": draft, "round": new_round}
@@ -92,8 +113,9 @@ def reviewer(state):
 
 评分标准（1-10）：
 - 事实准确性：报告是否只用了下面的**事实清单**，有没有编造或夸大
-- 结构清晰度：是否有概述、要点、结论
+- 结构清晰度：是否有概述、要点、结论（**内容不得重复**：概述/要点/结论不要复述同一句话）
 - 表达质量：是否简洁、无空话
+- 篇幅：超过 300 字扣 2 分
 
 只输出 JSON，格式：
 {{"score": 8, "issues": ["问题1", "问题2"]}}
@@ -111,12 +133,27 @@ def reviewer(state):
         response_format={"type": "json_object"},
     )
 
+    # 解析审稿输出：区分"审稿无效"和"真低分"——无效不记 0 分、不污染 scores
+    score = None
+    issues = []
     try:
         data = json.loads(resp.choices[0].message.content)
-        score = int(data.get("score", 0))
-        issues = data.get("issues", [])
+        s = data.get("score")
+        if isinstance(s, (int, float)) and 1 <= int(s) <= 10:
+            score = int(s)
+            issues = data.get("issues", [])
+        else:
+            issues = [f"审稿分数非法：{s!r}"]
     except Exception:
-        score, issues = 0, ["审稿输出解析失败"]
+        issues = ["审稿输出解析失败（非 JSON）"]
+
+    if score is None:
+        print(f"  [reviewer] 审稿输出无效，本轮不计分：{issues}")
+        return {
+            "score": state.get("score", 0),
+            "review_comment": "审稿输出无效，本轮不计分",
+            "scores": state.get("scores") or [],
+        }
 
     scores = list(state.get("scores") or []) + [score]
     print(f"  [reviewer] 第 {state.get('round', 0)} 轮评分 {score}，问题 {len(issues)} 个")
