@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from uuid import uuid4
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -9,6 +10,29 @@ TICKET_FILE = os.path.join(DATA_DIR, "tickets.json")
 # 服务端待确认状态：pending_id -> {"payload": {...}, "status": "WAIT_CONFIRM" / "CONFIRMED"}
 # 关键：status 只能由代码（mark_confirmed，用户确认动作触发）修改，模型改不了
 PENDING = {}
+
+# —— 用户确认文本的判定（只认整句肯定，先排除否定）——
+# 之前的写法是子串匹配："不同意""不确认""可以帮我查一下吗""好像还没到"都会误触发。
+_NEGATION = re.compile(r"(不|别|不要|先别|暂不|没有?)\s*(确认|同意|可以|好|要)")
+_CONFIRM_FULL = re.compile(r"(确认|确定|同意|是的|可以|好的|没问题|好|y|yes)", re.IGNORECASE)
+
+
+def is_confirm(text):
+    """用户是否明确表示确认：排除否定句后，必须整句就是肯定词。"""
+    q = (text or "").strip().strip("。.!！?？~～ ")
+    if not q:
+        return False
+    if _NEGATION.search(q):
+        return False
+    return bool(_CONFIRM_FULL.fullmatch(q))
+
+
+def latest_pending_id():
+    """返回最近一个仍待确认的 pending_id（只看 WAIT_CONFIRM）。没有则返回 None。"""
+    for pid, p in reversed(list(PENDING.items())):
+        if p["status"] == "WAIT_CONFIRM":
+            return pid
+    return None
 
 
 def _load_json(path):
@@ -88,22 +112,18 @@ def create_ticket(order_id, issue, pending_id=None):
 
 
 def mark_confirmed(pending_id=None):
-    """用户确认动作 → 由代码把 pending 状态置为 CONFIRMED（模型无法调用这个函数）。
+    """用户确认动作 → 由代码把指定 pending 状态置为 CONFIRMED（模型无法调用这个函数）。
 
-    返回 True 表示确实标记了；False 表示没有待确认的。
+    必须传入 pending_id：只确认最近那一个由 agent 传进来；不允许不带 id 批量确认。
+    返回 True 表示确实标记了；False 表示没有这个待确认项或状态不对。
     """
-    if pending_id:
-        p = PENDING.get(pending_id)
-        if p and p["status"] == "WAIT_CONFIRM":
-            p["status"] = "CONFIRMED"
-            return True
+    if not pending_id:
         return False
-    ok = False
-    for p in PENDING.values():
-        if p["status"] == "WAIT_CONFIRM":
-            p["status"] = "CONFIRMED"
-            ok = True
-    return ok
+    p = PENDING.get(pending_id)
+    if p and p["status"] == "WAIT_CONFIRM":
+        p["status"] = "CONFIRMED"
+        return True
+    return False
 
 
 def transfer_to_human(reason):

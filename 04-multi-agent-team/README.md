@@ -1,4 +1,4 @@
-# 多角色协作 Agent（研究 / 写作 / 审稿）
+# 多角色流水线（研究 / 写作 / 审稿）
 
 > 基于 LangGraph 的三角色流水线：研究员提炼事实 → 写手成稿 → 审稿人评分，低于阈值退回改写。
 >
@@ -66,9 +66,9 @@ reviewer     评分 + 挑问题（看报告 + 事实清单）
 ## 目录结构
 
 ```text
-Day34项目四/
+04-multi-agent-team/
 ├─ roles.py        三个角色（researcher / writer / reviewer）
-├─ workflow.py     State + 图定义 + 条件边
+├─ workflow.py     State + 图定义 + 条件边 + 落盘
 ├─ requirements.txt
 └─ README.md
 ```
@@ -77,12 +77,22 @@ Day34项目四/
 
 ## 快速开始
 
+> 以下命令在 `04-multi-agent-team/` 目录下执行（PowerShell）。需要 Python 3.10+。
+
 ```powershell
-cd C:\Users\lgh\Desktop\dhs\ai_learning\Day34项目四
-& ..\venv\Scripts\python.exe workflow.py
+# 1. 创建虚拟环境并安装依赖
+python -m venv venv
+.\venv\Scripts\python -m pip install -r requirements.txt
+
+# 2. 配置 API Key：在项目根建 .env，内容一行：
+#    DEEPSEEK_API_KEY=你的key
+# （.env 已在 .gitignore 中，不会被提交）
+
+# 3. 运行
+.\venv\Scripts\python workflow.py
 ```
 
-**输出示例**：
+**输出示例**（分数历史为当时的一次观测，不代表稳定效果）：
 
 ```
 [researcher] 提炼了 4 条事实
@@ -92,7 +102,14 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day34项目四
 [writer] 第 2 版，285 字
 [reviewer] 第 2 轮评分 9，问题 3 个
 [route] 定稿（分数 9，第 2 轮）
-[finalize] 定稿，分数历史 [7, 9]
+[finalize] 定稿，分数历史 [7, 9]，passed=True
+
+============================================================
+分数历史： [7, 9]
+最终分数：9，达标：True
+============================================================
+最终稿：
+...
 ```
 
 ---

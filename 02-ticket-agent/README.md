@@ -66,9 +66,14 @@ def create_ticket(order_id, issue, pending_id=None):
     PENDING.pop(pending_id)                  # 执行后删除 → 幂等
 ```
 
-**关键点**：`status` 从 `WAIT_CONFIRM` 改成 `CONFIRMED`，是 `run_agent` 检测到用户说"确认"时**代码**调 `mark_confirmed()` 改的——**模型无法调用这个函数**。
+**关键点**：`status` 从 `WAIT_CONFIRM` 改成 `CONFIRMED`，是 `run_agent` 检测到用户**整句确认**时**代码**调 `mark_confirmed(pending_id)` 改的——**模型无法调用这个函数**。
 
-> 早期版本用的是工具参数 `confirmed=True`，但那个参数是模型自己传的——模型第一次就能传 `true`，等于钥匙交给被锁的人。所以改成了服务端 pending 状态。
+确认文本的判定（`tools.is_confirm`）：
+- 先排除否定句（"不同意""不确认""先别建"）；
+- 只认**整句**肯定（如 `确认`、`同意`、`是的`、`可以`），日常问句（"可以帮我查一下物流吗"）不触发；
+- 一次只确认**最近一个**待确认的 pending；`mark_confirmed()` 必须传 `pending_id`，不带 id 不再批量确认。
+
+> 历史：早期版本用的是工具参数 `confirmed=True`，但那个参数是模型自己传的，模型第一次就能传 `true`，等于把钥匙交给被锁的人——所以改成了服务端 pending 状态；上一版又用关键词子串匹配来触发确认（"不同意"含"同意"会误触发），现在已改为**整句 + 否定词拦截 + 只确认最近一个 pending**。
 
 **2. 工具参数与异常兜底**
 
@@ -101,9 +106,10 @@ def create_ticket(order_id, issue, pending_id=None):
 ## 目录结构
 
 ```text
-Day27工单Agent/
+02-ticket-agent/
 ├─ agent.py              工具定义 + ReAct 循环 + 转人工检测
-├─ tools.py              六个工具的实现
+├─ tools.py              六个工具的实现 + 确认判定
+├─ test_state_machine.py 状态机/确认判定测试（标准库，不调大模型）
 ├─ app.py                Streamlit 页面
 ├─ data/
 │  ├─ orders.json        订单数据（3 条）
@@ -111,6 +117,7 @@ Day27工单Agent/
 │  └─ tickets.json       工单记录（运行时生成）
 ├─ .streamlit/
 │  └─ config.toml        headless 配置
+├─ requirements.txt
 └─ README.md
 ```
 
@@ -118,14 +125,25 @@ Day27工单Agent/
 
 ## 快速开始
 
+> 以下命令在 `02-ticket-agent/` 目录下执行（PowerShell）。需要 Python 3.10+。
+
 ```powershell
-cd C:\Users\lgh\Desktop\dhs\ai_learning\Day27工单Agent
+# 1. 创建虚拟环境并安装依赖
+python -m venv venv
+.\venv\Scripts\python -m pip install -r requirements.txt
 
-# 命令行版
-& ..\venv\Scripts\python.exe agent.py
+# 2. 配置 API Key：在项目根建 .env，内容一行：
+#    DEEPSEEK_API_KEY=你的key
+# （.env 已在 .gitignore 中，不会被提交）
 
-# 网页版（浏览器打开 http://localhost:8501）
-& ..\venv\Scripts\python.exe -m streamlit run app.py
+# 3. 命令行版
+.\venv\Scripts\python agent.py
+
+# 4. 网页版（浏览器打开 http://localhost:8501）
+.\venv\Scripts\python -m streamlit run app.py
+
+# 5. 跑状态机测试（不调大模型，不需要 API Key）
+.\venv\Scripts\python test_state_machine.py
 ```
 
 **试试这些**：
@@ -155,7 +173,10 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day27工单Agent
 | 转人工触发 | 关键词命中即转，**不经过模型判断** |
 | 并行工具 | 支持单轮调用多个工具 |
 
-**已验证的状态机用例**（5 条）：第一次只登记不落库 → 未确认第二次调用报错 → 确认后参数不一致报错 → 确认后参数一致成功 → 同一 pending_id 重放报错。
+**状态机测试**：[`test_state_machine.py`](test_state_machine.py)，10 个用例（纯标准库、不调大模型、不需要 API Key）：
+
+- 原 5 条：第一次只登记不落库 → 未确认第二次调用报错 → 确认后参数不一致报错 → 确认后参数一致成功 → 同一 pending_id 重放报错
+- 新增 5 条：否定句不确认（"不同意/不确认/先别建"）、日常问句不确认（"可以帮我查一下物流吗/好像还没到"）、整句肯定才确认、多笔 pending 只确认最近一个、`mark_confirmed()` 不带 id 拒绝
 
 ---
 
@@ -177,7 +198,7 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day27工单Agent
 | 怎么防止 AI 误操作？ | 写操作走**服务端 pending 状态机**：第一次只登记不落库；用户确认由代码置状态；第二次校验 pending_id + 参数快照一致才写入 |
 | 为什么不用 Prompt 拦？ | Prompt 是建议，模型可能跳过；**确认权只能由代码持有**（早期用 `confirmed` 参数，但那是模型填的，已改掉） |
 | 工具怎么定义才准？ | `description` 写清"做什么/输入/输出"，写操作还要写"怎么调用" |
-| 模型反复调同一个工具怎么办？ | 错误信息写成指令（"请不要再调用，直接说明"），实测重试 4 次降到 1 次 |
+| 模型反复调同一个工具怎么办？ | 系统提示词要求"工具返回 ERROR 后不要反复重试，直接说明原因"（未做批量评测，实际效果因模型而异） |
 | 什么时候转人工？ | 确定性规则放代码层（关键词），模糊判断给模型 |
 | 这个项目有什么不足？ | 模拟数据、无并发控制、无用户身份、转人工是假的 |
 
@@ -186,7 +207,7 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day27工单Agent
 ## 当前进度
 
 - [x] 六工具（查订单/物流/FAQ/建工单/列表/转人工）
-- [x] 二次确认（服务端 pending 状态机，5 个状态机用例验证通过）
+- [x] 二次确认（服务端 pending 状态机 + 整句确认判定；`test_state_machine.py` 10 个用例通过）
 - [x] 多轮记忆
 - [x] 关键词触发转人工
 - [x] Streamlit 页面

@@ -6,7 +6,7 @@ from openai import OpenAI
 
 from tools import (
     query_order, query_logistics, search_faq, create_ticket, transfer_to_human, list_tickets,
-    mark_confirmed,
+    mark_confirmed, latest_pending_id, is_confirm,
 )
 
 load_dotenv()
@@ -79,9 +79,6 @@ SYSTEM_PROMPT = """你是电商客服助手。规则：
 
 HUMAN_KEYWORDS = ["人工", "投诉", "找客服", "经理", "什么破"]
 
-# 用户明确表示同意/确认的词（代码据此把 pending 状态置为 CONFIRMED）
-CONFIRM_WORDS = ["确认", "是的", "同意", "可以", "没问题", "好"]
-
 def should_transfer(question):
     return any(k in question for k in HUMAN_KEYWORDS)
 
@@ -91,9 +88,11 @@ def create_history():
 
 
 def run_agent(question, history, max_steps=8):
-    # 用户确认动作 → 代码把 pending 状态置为 CONFIRMED（不是模型决定的）
-    if any(k in question for k in CONFIRM_WORDS) and mark_confirmed():
-        print("  [confirm] 用户确认已记录（服务端状态：CONFIRMED）")
+    # 用户明确确认（整句肯定，非否定句）→ 只确认最近一个 pending（不是模型决定的）
+    if is_confirm(question):
+        pid = latest_pending_id()
+        if pid and mark_confirmed(pid):
+            print("  [confirm] 用户确认已记录（服务端状态：CONFIRMED）")
 
     if should_transfer(question):
         history.append({"role":"user","content":question})

@@ -60,7 +60,7 @@ human_review      ★ interrupt：暂停，等人工审核
 ## 目录
 
 ```text
-Day31项目三/
+03-daily-report-workflow/
 ├─ data/
 │  ├─ sales_2026-11-05.json     前一天数据（算环比）
 │  └─ sales_2026-11-06.json     当天数据
@@ -68,7 +68,8 @@ Day31项目三/
 │  └─ 2026-11-06_日报.md         生成的日报
 ├─ workflow.py                   State + 5 个节点 + 图定义
 ├─ run_report.py                 入口：checkpointer + 人工审核循环
-├─ checkpoints.db                状态快照（运行后生成）
+├─ requirements.txt
+├─ checkpoints.db                状态快照（运行后生成，不入 Git）
 └─ README.md
 ```
 
@@ -76,9 +77,19 @@ Day31项目三/
 
 ## 快速开始
 
+> 以下命令在 `03-daily-report-workflow/` 目录下执行（PowerShell）。需要 Python 3.10+。
+
 ```powershell
-cd C:\Users\lgh\Desktop\dhs\ai_learning\Day31项目三
-& ..\venv\Scripts\python.exe run_report.py
+# 1. 创建虚拟环境并安装依赖
+python -m venv venv
+.\venv\Scripts\python -m pip install -r requirements.txt
+
+# 2. 配置 API Key：在项目根建 .env，内容一行：
+#    DEEPSEEK_API_KEY=你的key
+# （.env 已在 .gitignore 中，不会被提交）
+
+# 3. 运行（按提示输入"通过"或修改意见）
+.\venv\Scripts\python run_report.py
 ```
 
 **交互流程**：
@@ -94,13 +105,24 @@ cd C:\Users\lgh\Desktop\dhs\ai_learning\Day31项目三
 ============================================================
 待审核的日报（第 1 版）
 ============================================================
-整体表现：订单与销售额双涨，销售额环比 +16.2%...
+【分析依据（代码算的）】
+日期：2026-11-06
+订单数：128，销售额：45230.50 元
+环比：订单 +16（+14.3%），销售额 +6310.50（+16.2%）
+Top 商品（按销售额）：
+  1. 显示器：15 件，19485 元，占销售额 43.1%，客单价 1299 元
+  ...
+============================================================
+【日报草稿】
+整体表现：...
 ============================================================
 输入'通过'发布，或输入修改意见：
 ```
 
 - 输入 `通过` → 发布到 `output/`
-- 输入其他内容 → 带着意见重写，再审核
+- 输入其他内容 → 带着意见重写（带上上一版草稿），再审核
+- 空输入被拦住重新询问（不算通过）
+- 最多改 3 轮，超限按当前稿定稿并在文件头标注
 - 审核时关掉程序 → 下次运行显示"发现未完成的流程，继续上次审核"
 
 ---
