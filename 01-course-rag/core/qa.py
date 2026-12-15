@@ -32,14 +32,17 @@ class QA:
 
     def ask(self, question, k=3):
         pairs = self.db.similarity_search_with_score(question, k=k)
-        good = [(doc, score) for doc, score in pairs if score < THRESHOLD]
 
-        if not good:
+        # 拒绝条件：最相关的那一段都不够相关 → 直接拒答，不调用大模型
+        # 原来的写法是"top3 三段全不相关才拒"，会放行 near-miss 段落，模型容易编
+        if not pairs or pairs[0][1] >= THRESHOLD:
             return {
                 "answer": "根据现有资料无法回答。",
                 "sources": [],
                 "used_llm": False,
             }
+
+        good = [(doc, score) for doc, score in pairs if score < THRESHOLD]
 
         parts = []
         for i, (doc, score) in enumerate(good, start=1):
@@ -67,6 +70,7 @@ class QA:
 
         return {
             "answer": resp.choices[0].message.content,
-            "sources": list(dict.fromkeys(doc.metadata.get("source") for doc, _ in good)),
+            # 不去重：和 prompt 里的 [1][2][3] 编号一一对应
+            "sources": [doc.metadata.get("source", "未知") for doc, _ in good],
             "used_llm": True,
         }

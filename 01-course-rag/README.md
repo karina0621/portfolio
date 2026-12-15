@@ -79,17 +79,25 @@ deepseek-chat
 ## 目录结构
 
 ```text
-Day21项目一/
+01-course-rag/
 ├─ core/                 能力层（可被其他项目复用）
 │  ├─ __init__.py
 │  ├─ config.py          路径与参数集中管理
-│  └─ loader.py          多格式文档加载
+│  ├─ loader.py          多格式文档加载
+│  └─ qa.py              检索 + 阈值拒答 + 引用回答
 ├─ scripts/              入口层（跑一次就结束）
-│  └─ check_loader.py    加载自检
+│  ├─ check_loader.py    加载自检
+│  ├─ build_index.py     建索引
+│  ├─ ask.py             命令行问答
+│  └─ evaluate.py        跑评测集
 ├─ data/
 │  ├─ raw/               5 份原始文档
-│  └─ index/             向量库（不进 Git）
-├─ eval/                 评测集与评测脚本
+│  └─ index/             向量库（不进 Git，构建生成）
+├─ models/               本地向量模型（不进 Git，按 README 下载）
+├─ eval/                 评测集
+├─ docs/                 界面截图
+├─ app.py                Streamlit 页面
+├─ Dockerfile
 ├─ PRD.md                需求文档
 ├─ requirements.txt
 └─ README.md
@@ -99,29 +107,41 @@ Day21项目一/
 
 ## 快速开始
 
+> 以下命令在 `01-course-rag/` 目录下执行（PowerShell）。
+
 ```powershell
-# 1. 安装依赖（使用项目自带的 venv）
-& ..\venv\Scripts\python.exe -m pip install -r requirements.txt
+# 1. 创建虚拟环境并安装依赖
+python -m venv venv
+.\venv\Scripts\python -m pip install -r requirements.txt
 
-# 2. 把文档放进 data/raw/（支持 .md 和 .txt）
+# 2. 下载中文向量模型（约 95MB）到 models/bge-small-zh-v1.5
+.\venv\Scripts\python -m pip install huggingface_hub
+.\venv\Scripts\huggingface-cli download BAAI/bge-small-zh-v1.5 --local-dir models/bge-small-zh-v1.5
+# 已有模型的话，也可以不下载，设环境变量指向它：
+# $env:BGE_MODEL_PATH = "D:\your\path\bge-small-zh-v1.5"
 
-# 3. 检查文档能否正确加载
-& ..\venv\Scripts\python.exe scripts\check_loader.py
+# 3. 配置 API Key：在项目根建 .env，内容一行：
+#    DEEPSEEK_API_KEY=你的key
+# （.env 已在 .gitignore 中，不会被提交）
 
-# 4. 建索引
-& ..\venv\Scripts\python.exe scripts\build_index.py
+# 4. 检查文档能否正确加载
+.\venv\Scripts\python scripts\check_loader.py
 
-# 5. 命令行提问
-& ..\venv\Scripts\python.exe scripts\ask.py
+# 5. 建索引（预期输出：切成 96 段 → 入库 96 条）
+.\venv\Scripts\python scripts\build_index.py
 
-# 6. 网页版（浏览器打开 http://localhost:8501）
-& ..\venv\Scripts\python.exe -m streamlit run app.py
+# 6. 命令行提问
+.\venv\Scripts\python scripts\ask.py
 
-# 7. 跑评测
-& ..\venv\Scripts\python.exe scripts\evaluate.py
+# 7. 网页版（浏览器打开 http://localhost:8501）
+.\venv\Scripts\python -m streamlit run app.py
+
+# 8. 跑评测
+.\venv\Scripts\python scripts\evaluate.py
 ```
 
 > 网页版配置在 `.streamlit/config.toml`，已设为 headless，避免首次运行要求输入邮箱。
+> `data/index/` 和 `models/` 体积大，不进 Git，按上面步骤重建。
 
 ---
 
@@ -132,14 +152,19 @@ Day21项目一/
 | 评测集规模 | 20 题 | **20 题**（5 份文档各 4 题） |
 | k=3 命中率 | ≥ 95% | **100%**（20/20） |
 | top1 命中率 | ≥ 90% | **100%**（20/20） |
-| 单次响应 | ≤ 5 秒 | **1.2 秒**（不含首次加载模型的约 10 秒） |
+| 单次响应 | ≤ 5 秒 | **1.2 秒**（预热后 3 次平均；首次加载模型约 10 秒） |
 | 拒答准确 | 100% | 超纲问题全部拒答且不调用大模型 |
 
 > 对照组：在 10 题小规模评测中，`bge-small-zh-v1.5` 的 top1 命中率为 100%，
 > 相同条件下英文模型 `all-MiniLM-L6-v2` 只有 40%。
 
-**测量方法**：`scripts/evaluate.py` 读取 `eval/cases.json`，对每题检索 top3，
-按阈值 1.1 过滤后判断期望来源是否在结果中（k=3）以及是否排第一（top1）。
+**测量方法**：`scripts/evaluate.py` 读取 `eval/cases.json`，对每题检索 top3；
+若 **top1 距离 ≥ 阈值 1.1** 则整体拒答（与 `core/qa.py` 的拒答逻辑一致），否则取过阈值的片段，
+判断期望来源是否在结果中（k=3）以及是否排第一（top1）。
+
+> ⚠️ 这是**文件级**评测：判的是"排第一的片段来自期望文件"，不是"答案所在的那一段被召回"。
+> 它能排除"答案跨文件、无法判分"的题（初版 2 题已替换），但排除不了"同文件里排错了段"。
+> 段级评测（给每个 chunk 标 ID、评测集标到段）是 v2 要补的。
 
 ---
 
@@ -163,6 +188,9 @@ Day21项目一/
 2. **术语差异**：用户写"硬连接"（错别字），文档写"硬链接"，排序会出错。当前靠规范问法规避，未做同义词映射或查询改写。
 3. **表格类内容检索弱**：纯表格段落语义稀疏，正确段落曾排到第 10 位（距离 1.0024）。在表格旁补一句自然语言总结后降到 0.6x，排回第一。这说明**文档要按"可检索"的方式写**，而不只是给人读。
 4. **单机单用户**：没有鉴权、没有并发控制，`session` 只存在内存里，重启即丢。
+5. **评测是文件级的**：判定"排第一的片段来自期望文件"，不是"答案段被召回"；同文件里排错段也会算命中。更严谨要做段级标注（v2）。
+6. **评测集 20 题偏小**：20 题全对按 rule of three 统计下界约 85%，"100%"只代表这套题上没暴露问题，不代表泛化。
+7. **没有负例集**：拒答目前靠手测超纲问题，没有写成脚本统计"拒答率/误拒率"。
 
 ---
 
@@ -205,7 +233,7 @@ Chroma 自带持久化和 metadata 过滤，不需要自己维护 id 映射；�
 | RAG 的完整链路是什么？ | 加载 → 切分（350 字/段）→ 中文向量化 → Chroma 检索 → 阈值过滤 → Prompt → LLM → 带引用答案 |
 | 怎么证明检索效果好？ | 自建 20 题评测集（问题 + 期望来源），量化 k=3 与 top1 双指标 |
 | 检索不准怎么办？ | 先建评测集定位问题：查询改写无效、chunk 加标题更差，最后定位到 Embedding 模型中文能力不足 |
-| 为什么阈值是 1.1？ | 实测相关题距离 0.40~0.75、超纲 1.33、表格段落 1.07；1.1 两头留余量 |
-| 怎么防止模型编造？ | 双重保障：阈值过滤（不相关不调模型）+ Prompt 明确"资料里没有就说无法回答" |
+| 为什么阈值是 1.1？ | Chroma 默认平方 L2 距离；向量归一化后 `d = 2 - 2cos`，所以 1.1 ≈ **余弦 0.45**。实测相关题 0.40~0.75（余弦 0.80~0.625）、表格段 1.07（0.465）、超纲 1.33（0.335），1.1 两头留余量 |
+| 怎么防止模型编造？ | 双重保障：top1 距离 ≥ 1.1 直接拒答（不调模型）+ Prompt 明确"资料里没有就说无法回答" |
 | 两个模型分别是什么？ | 向量模型 bge（找资料，本地 CPU）+ 生成模型 deepseek（写答案，云端 API） |
 | 这个项目有什么不足？ | 单机单用户、无鉴权、文档仅 5 份、评测集 20 题偏小、表格类内容检索弱 |

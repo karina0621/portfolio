@@ -50,7 +50,11 @@ def main():
         pairs = db.similarity_search_with_score(question, k=3)
         got = [d.metadata.get("source") for d, _ in pairs]
 
-        kept = [src for (d, score), src in zip(pairs, got) if score < THRESHOLD]
+        # 与 core/qa.py 的拒答条件保持一致：top1 不够相关 → 全部过滤（整体拒答）
+        if not pairs or pairs[0][1] >= THRESHOLD:
+            kept = []
+        else:
+            kept = [src for (d, score), src in zip(pairs, got) if score < THRESHOLD]
         if not kept:
             filtered += 1
 

@@ -13,6 +13,7 @@ venv/
 
 # 向量库与模型（体积大，按 README 重建）
 data/index/
+models/
 models2/
 *.sqlite3
 *.sqlite3-*
@@ -20,6 +21,9 @@ models2/
 # 运行时产物
 checkpoints.db
 *.log
+
+# 临时目录
+_tmp/
 
 # 编辑器
 .vscode/

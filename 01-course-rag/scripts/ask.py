@@ -39,7 +39,7 @@ def main():
 
         print(f"\nAI:{result['answer']}")
         if result["sources"]:
-            print(f"来源：{', '.join(result['sources'])}")
+            print("来源：" + "、".join(f"[{i}] {s}" for i, s in enumerate(result["sources"], 1)))
         if not result["used_llm"]:
             print("（未调用大模型，被阈值过滤）")
         print()

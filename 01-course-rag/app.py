@@ -39,7 +39,7 @@ for m in st.session_state.messages:
     with st.chat_message(m["role"]):
         st.markdown(m["content"])
         if m.get("sources"):
-            st.caption("来源：" + "、".join(m["sources"]))
+            st.caption("来源：" + "、".join(f"[{i}] {s}" for i, s in enumerate(m["sources"], 1)))
 
 question = st.chat_input("问点什么，比如：B+ 树为什么适合做索引？")
 
@@ -53,7 +53,7 @@ if question:
             result = qa.ask(question)
         st.markdown(result["answer"])
         if result["sources"]:
-            st.caption("来源：" + "、".join(result["sources"]))
+            st.caption("来源：" + "、".join(f"[{i}] {s}" for i, s in enumerate(result["sources"], 1)))
         if not result["used_llm"]:
             st.info("未调用大模型（阈值过滤）")
 
